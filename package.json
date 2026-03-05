@@ -1,0 +1,54 @@
+{
+  "name": "vigil",
+  "version": "1.0.0",
+  "description": "VIGIL \u2014 Conflict Intelligence Monitor",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "com.vigil.monitor",
+    "productName": "VIGIL",
+    "copyright": "VIGIL Conflict Intelligence Monitor",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico"
+    },
+    "files": [
+      "main.js",
+      "server.js",
+      "conflict-news.html",
+      "icon.png",
+      "icon.ico",
+      "node_modules/**/*",
+      "!node_modules/electron/**",
+      "!node_modules/electron-builder/**"
+    ]
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "node-fetch": "^2.7.0"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1"
+  },
+  "author": "VIGIL"
+}

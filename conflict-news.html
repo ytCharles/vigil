@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIGIL — Conflict Intelligence Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&family=Exo+2:wght@300;400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg-void: #020408;
+  --bg-panel: rgba(4,18,30,0.88);
+  --accent-red: #e03030;
+  --accent-amber: #f5a623;
+  --accent-cyan: #00d4ff;
+  --accent-green: #00ff88;
+  --border-dim: rgba(0,212,255,0.18);
+  --border-bright: rgba(0,212,255,0.5);
+  --text-primary: #e8f4ff;
+  --text-secondary: rgba(200,225,255,0.55);
+  --grid-line: rgba(0,212,255,0.07);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg-void); color:var(--text-primary); font-family:'Exo 2',sans-serif; min-height:100vh; overflow-x:hidden; cursor:crosshair; }
+body::before { content:''; position:fixed; inset:0; background-image:linear-gradient(var(--grid-line) 1px,transparent 1px),linear-gradient(90deg,var(--grid-line) 1px,transparent 1px); background-size:48px 48px; pointer-events:none; z-index:0; }
+body::after { content:''; position:fixed; inset:0; background:radial-gradient(ellipse 80% 60% at 50% 0%,rgba(0,80,140,0.18) 0%,transparent 70%); pointer-events:none; z-index:0; }
+.noise { position:fixed; inset:0; opacity:0.025; background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E"); pointer-events:none; z-index:999; }
+
+/* ── TICKER ── */
+.ticker-bar { position:fixed; top:0; left:0; right:0; height:36px; background:linear-gradient(90deg,var(--accent-red) 0%,#8b0000 4%,rgba(8,4,4,0.95) 10%,rgba(8,4,4,0.95) 100%); border-bottom:1px solid var(--accent-red); display:flex; align-items:center; z-index:900; overflow:hidden; box-shadow:0 2px 20px rgba(224,48,48,0.4); }
+.ticker-label { font-family:'Orbitron',monospace; font-size:10px; font-weight:900; letter-spacing:3px; color:#fff; background:var(--accent-red); padding:0 14px; height:100%; display:flex; align-items:center; flex-shrink:0; white-space:nowrap; }
+.ticker-track { overflow:hidden; flex:1; height:100%; display:flex; align-items:center; }
+.ticker-content { display:flex; animation:ticker 70s linear infinite; white-space:nowrap; }
+.ticker-item { font-family:'Share Tech Mono',monospace; font-size:11px; color:#ffd0d0; padding:0 40px; letter-spacing:1px; }
+.ticker-item span { color:var(--accent-amber); margin-right:8px; }
+@keyframes ticker { 0%{transform:translateX(0)} 100%{transform:translateX(-50%)} }
+
+/* ── HEADER ── */
+header { position:relative; z-index:10; margin-top:36px; padding:20px 40px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--border-dim); background:linear-gradient(180deg,rgba(0,10,20,0.9) 0%,transparent 100%); animation:fadeDown 0.8s ease both; }
+@keyframes fadeDown { from{opacity:0;transform:translateY(-20px)} to{opacity:1;transform:none} }
+.logo-block { display:flex; align-items:center; gap:16px; }
+.logo-emblem { width:44px; height:44px; border:2px solid var(--accent-cyan); border-radius:4px; display:flex; align-items:center; justify-content:center; box-shadow:0 0 20px rgba(0,212,255,0.3),inset 0 0 10px rgba(0,212,255,0.1); animation:pulse-border 3s ease-in-out infinite; }
+@keyframes pulse-border { 0%,100%{box-shadow:0 0 20px rgba(0,212,255,0.3),inset 0 0 10px rgba(0,212,255,0.1)} 50%{box-shadow:0 0 40px rgba(0,212,255,0.6),inset 0 0 20px rgba(0,212,255,0.2)} }
+.logo-text { font-family:'Orbitron',monospace; font-size:22px; font-weight:900; letter-spacing:6px; text-shadow:0 0 30px rgba(0,212,255,0.5); }
+.logo-sub { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--text-secondary); letter-spacing:3px; margin-top:2px; }
+.header-right { display:flex; gap:20px; align-items:center; }
+.status-pill { font-family:'Share Tech Mono',monospace; font-size:10px; letter-spacing:2px; padding:5px 12px; border-radius:2px; display:flex; align-items:center; gap:6px; }
+.status-live { background:rgba(224,48,48,0.15); border:1px solid rgba(224,48,48,0.5); color:#ff6666; }
+.status-live::before { content:''; width:6px; height:6px; background:var(--accent-red); border-radius:50%; animation:blink 1s step-end infinite; box-shadow:0 0 6px var(--accent-red); }
+.status-time { background:rgba(0,212,255,0.08); border:1px solid var(--border-dim); color:var(--accent-cyan); }
+.threat-meter { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+.threat-label { font-family:'Share Tech Mono',monospace; font-size:9px; letter-spacing:2px; color:var(--text-secondary); }
+.threat-bar { width:120px; height:6px; background:rgba(255,255,255,0.06); border-radius:3px; overflow:hidden; border:1px solid var(--border-dim); }
+.threat-fill { height:100%; width:78%; background:linear-gradient(90deg,#f5a623,#e03030); border-radius:3px; animation:threat-pulse 2s ease-in-out infinite; box-shadow:0 0 8px rgba(224,48,48,0.6); }
+@keyframes threat-pulse { 0%,100%{opacity:1} 50%{opacity:0.7} }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+/* ── STAT CARDS ── */
+.stats-wrap { position:relative; z-index:10; padding:16px 40px 0; max-width:1400px; margin:0 auto; }
+.stats-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+.stat-card { background:var(--bg-panel); border:1px solid var(--border-dim); border-radius:4px; padding:12px 14px; position:relative; overflow:hidden; backdrop-filter:blur(12px); animation:fadeIn 1s ease both; }
+.stat-card::after { content:''; position:absolute; bottom:0; left:0; right:0; height:2px; background:var(--ac,var(--accent-cyan)); opacity:0.5; }
+.stat-label { font-family:'Share Tech Mono',monospace; font-size:8px; letter-spacing:2px; color:var(--text-secondary); margin-bottom:6px; text-transform:uppercase; }
+.stat-value { font-family:'Orbitron',monospace; font-size:22px; font-weight:900; color:var(--ac,var(--accent-cyan)); text-shadow:0 0 20px var(--ac,rgba(0,212,255,0.5)); line-height:1; }
+.stat-delta { font-family:'Share Tech Mono',monospace; font-size:9px; color:var(--text-secondary); margin-top:4px; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:none} }
+
+/* ── LAYOUT ── */
+.main { position:relative; z-index:10; display:grid; grid-template-columns:1fr 320px; gap:16px; padding:20px 40px 40px; max-width:1400px; margin:0 auto; }
+.left-col { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.sidebar { display:flex; flex-direction:column; gap:16px; width:320px; flex-shrink:0; }
+
+/* ── PANEL BASE ── */
+.panel { background:var(--bg-panel); border:1px solid var(--border-dim); border-radius:4px; backdrop-filter:blur(12px); position:relative; overflow:hidden; animation:fadeIn 0.8s ease both; }
+.panel::before { content:''; position:absolute; top:0; left:0; right:0; height:1px; background:linear-gradient(90deg,transparent,var(--accent-cyan),transparent); opacity:0.5; }
+.panel-header { padding:12px 18px; border-bottom:1px solid var(--border-dim); display:flex; align-items:center; justify-content:space-between; }
+.panel-title { font-family:'Orbitron',monospace; font-size:10px; font-weight:700; letter-spacing:3px; color:var(--accent-cyan); text-shadow:0 0 10px rgba(0,212,255,0.4); }
+.panel-badge { font-family:'Share Tech Mono',monospace; font-size:9px; letter-spacing:1px; color:var(--text-secondary); background:rgba(0,212,255,0.06); padding:2px 8px; border:1px solid var(--border-dim); border-radius:2px; }
+.corner-tl,.corner-tr,.corner-bl,.corner-br { position:absolute; width:10px; height:10px; pointer-events:none; }
+.corner-tl { top:0; left:0; border-top:2px solid var(--accent-cyan); border-left:2px solid var(--accent-cyan); }
+.corner-tr { top:0; right:0; border-top:2px solid var(--accent-cyan); border-right:2px solid var(--accent-cyan); }
+.corner-bl { bottom:0; left:0; border-bottom:2px solid var(--accent-cyan); border-left:2px solid var(--accent-cyan); }
+.corner-br { bottom:0; right:0; border-bottom:2px solid var(--accent-cyan); border-right:2px solid var(--accent-cyan); }
+
+/* ── MAP ── */
+.map-container { position:relative; height:380px; overflow:hidden; }
+#conflict-map { width:100%; height:100%; }
+.map-overlay { position:absolute; inset:0; background:linear-gradient(0deg,rgba(2,4,8,0.6) 0%,transparent 25%,transparent 75%,rgba(2,4,8,0.3) 100%); pointer-events:none; }
+.map-hud { position:absolute; bottom:12px; left:14px; font-family:'Share Tech Mono',monospace; font-size:9px; color:var(--accent-cyan); letter-spacing:1px; opacity:0.7; text-shadow:0 0 8px var(--accent-cyan); }
+
+/* ── NEWS FEED ── */
+.news-list { padding:6px 0; max-height:480px; overflow-y:auto; }
+.news-list::-webkit-scrollbar { width:3px; }
+.news-list::-webkit-scrollbar-thumb { background:var(--border-dim); }
+.news-item { padding:14px 18px; border-bottom:1px solid rgba(0,212,255,0.06); display:grid; grid-template-columns:3px 1fr auto; gap:12px; align-items:start; transition:background 0.2s; }
+.news-item:hover { background:rgba(0,212,255,0.04); }
+.news-priority { border-radius:2px; align-self:stretch; min-height:40px; }
+.p-critical { background:var(--accent-red); box-shadow:0 0 6px var(--accent-red); }
+.p-high { background:var(--accent-amber); box-shadow:0 0 6px var(--accent-amber); }
+.p-normal { background:var(--border-dim); }
+.news-meta { display:flex; gap:10px; align-items:center; margin-bottom:5px; flex-wrap:wrap; }
+.news-tag { font-family:'Share Tech Mono',monospace; font-size:8px; letter-spacing:2px; padding:2px 7px; border-radius:2px; }
+.tag-breaking { background:rgba(224,48,48,0.2); color:#ff7070; border:1px solid rgba(224,48,48,0.4); }
+.tag-military { background:rgba(245,166,35,0.12); color:#f5a623; border:1px solid rgba(245,166,35,0.3); }
+.tag-diplomatic { background:rgba(0,212,255,0.08); color:#60d0ff; border:1px solid rgba(0,212,255,0.25); }
+.tag-intel { background:rgba(0,255,136,0.08); color:#00ff88; border:1px solid rgba(0,255,136,0.25); }
+.news-time { font-family:'Share Tech Mono',monospace; font-size:9px; color:var(--text-secondary); letter-spacing:1px; }
+.news-headline { font-size:13px; font-weight:600; line-height:1.4; margin-bottom:5px; }
+.news-source-row { display:flex; align-items:center; gap:6px; margin-top:5px; flex-wrap:wrap; }
+.news-source { font-family:'Share Tech Mono',monospace; font-size:9px; color:var(--text-secondary); letter-spacing:1px; }
+.news-source strong { color:var(--accent-cyan); }
+.source-badge { font-family:'Share Tech Mono',monospace; font-size:8px; letter-spacing:1px; padding:1px 5px; border-radius:2px; }
+.rel-high { background:rgba(0,255,136,0.1); color:#00ff88; border:1px solid rgba(0,255,136,0.3); }
+.rel-med  { background:rgba(245,166,35,0.1); color:#f5a623; border:1px solid rgba(245,166,35,0.3); }
+.news-link { font-family:'Share Tech Mono',monospace; font-size:8px; color:var(--border-bright); letter-spacing:1px; padding:3px 6px; border:1px solid var(--border-dim); border-radius:2px; white-space:nowrap; text-decoration:none; transition:all 0.2s; }
+.news-link:hover { background:rgba(0,212,255,0.1); border-color:var(--border-bright); color:var(--accent-cyan); }
+
+/* ── OIL CHART ── */
+.oil-header-row { padding:10px 18px 6px; display:flex; align-items:baseline; gap:10px; }
+.oil-price-big { font-family:'Orbitron',monospace; font-size:28px; font-weight:900; color:var(--accent-green); text-shadow:0 0 20px rgba(0,255,136,0.4); }
+.oil-change { font-family:'Share Tech Mono',monospace; font-size:11px; }
+.oil-time { font-family:'Share Tech Mono',monospace; font-size:9px; color:rgba(0,212,255,0.5); margin-left:auto; }
+
+/* ── EVENT TIMELINE ── */
+.events-list { max-height:300px; overflow-y:auto; padding:6px 0; }
+.events-list::-webkit-scrollbar { width:3px; }
+.events-list::-webkit-scrollbar-thumb { background:var(--border-dim); }
+.event-item { display:grid; grid-template-columns:58px 14px 1fr; gap:0 10px; padding:6px 18px; position:relative; }
+.event-item:not(:last-child)::after { content:''; position:absolute; left:calc(58px + 18px + 6px); top:18px; bottom:-6px; width:1px; background:rgba(0,212,255,0.1); }
+.event-time { font-family:'Share Tech Mono',monospace; font-size:9px; color:rgba(0,212,255,0.5); text-align:right; padding-top:2px; }
+.event-dot { width:12px; height:12px; border-radius:50%; margin-top:2px; flex-shrink:0; }
+.dot-critical { background:#e03030; box-shadow:0 0 8px #e03030; }
+.dot-high { background:#f5a623; box-shadow:0 0 8px #f5a623; }
+.dot-normal { background:rgba(0,212,255,0.4); }
+.event-body { padding-bottom:6px; border-bottom:1px solid rgba(0,212,255,0.05); }
+.event-headline { font-size:11px; font-weight:600; line-height:1.4; margin-bottom:2px; }
+.event-source { font-family:'Share Tech Mono',monospace; font-size:8px; color:var(--text-secondary); }
+
+/* ── THREAT CHART ── */
+.chart-wrap { padding:14px 18px 10px; }
+
+/* ── KEY FIGURES ── */
+.figures-list { max-height:540px; overflow-y:auto; }
+.figures-list::-webkit-scrollbar { width:3px; }
+.figures-list::-webkit-scrollbar-thumb { background:var(--border-dim); }
+.figure-card { padding:11px 14px; border-bottom:1px solid rgba(0,212,255,0.06); cursor:pointer; transition:background 0.2s; }
+.figure-card:hover { background:rgba(0,212,255,0.04); }
+.figure-card-top { display:grid; grid-template-columns:26px 1fr auto; gap:8px; align-items:center; }
+.figure-flag { font-size:18px; line-height:1; }
+.figure-name { font-family:'Orbitron',monospace; font-size:10px; font-weight:700; letter-spacing:1px; color:var(--text-primary); }
+.figure-role { font-family:'Share Tech Mono',monospace; font-size:8px; letter-spacing:1px; color:var(--text-secondary); margin-top:2px; }
+.figure-status { font-family:'Share Tech Mono',monospace; font-size:8px; letter-spacing:1px; padding:2px 7px; border-radius:2px; white-space:nowrap; }
+.s-hostile { background:rgba(224,48,48,0.15); color:#ff7070; border:1px solid rgba(224,48,48,0.35); }
+.s-neutral { background:rgba(0,212,255,0.08); color:#60d0ff; border:1px solid rgba(0,212,255,0.25); }
+.figure-latest { font-family:'Share Tech Mono',monospace; font-size:9px; color:var(--accent-green); letter-spacing:0.5px; margin-top:6px; padding:4px 7px; background:rgba(0,255,136,0.06); border-left:2px solid rgba(0,255,136,0.4); border-radius:2px; line-height:1.5; display:none; }
+.figure-latest-label { color:rgba(0,255,136,0.5); margin-right:4px; font-size:8px; letter-spacing:1px; }
+.figure-bio { display:none; font-family:'Share Tech Mono',monospace; font-size:10px; line-height:1.7; color:rgba(180,220,255,0.7); padding:8px 10px; background:rgba(0,212,255,0.04); border-left:2px solid rgba(0,212,255,0.25); border-radius:2px; margin-top:6px; letter-spacing:0.3px; }
+.figure-card.open .figure-bio { display:block; }
+.figure-card.has-update { animation:figflash 1s ease; }
+@keyframes figflash { 0%{background:rgba(0,255,136,0.1)} 100%{background:transparent} }
+
+/* ── VIDEOS ── */
+.video-list { padding:10px; display:flex; flex-direction:column; gap:10px; }
+.video-thumb { position:relative; border-radius:3px; overflow:hidden; border:1px solid var(--border-dim); transition:border-color 0.2s; cursor:pointer; }
+.video-thumb:hover { border-color:var(--border-bright); }
+.video-thumb img { width:100%; height:155px; object-fit:cover; display:block; filter:saturate(0.5) brightness(0.7) hue-rotate(175deg); }
+.play-btn { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:44px; height:44px; background:rgba(0,212,255,0.15); border:2px solid #00d4ff; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:16px; color:#00d4ff; box-shadow:0 0 20px rgba(0,212,255,0.4); pointer-events:none; }
+.video-caption { padding:7px 10px; background:rgba(0,0,0,0.5); font-size:10px; color:var(--text-secondary); font-family:'Share Tech Mono',monospace; letter-spacing:0.5px; }
+
+/* ── VESSEL TRACKER ── */
+.vessel-wrap { position:relative; }
+.vessel-wrap iframe { width:100%; height:220px; border:none; display:block; filter:saturate(0.5) brightness(0.7) hue-rotate(175deg); }
+.vessel-overlay { position:absolute; inset:0; background:linear-gradient(0deg,rgba(2,4,8,0.5) 0%,transparent 30%,transparent 70%,rgba(2,4,8,0.3) 100%); pointer-events:none; }
+.vessel-hud { position:absolute; bottom:8px; left:10px; font-family:'Share Tech Mono',monospace; font-size:8px; color:#00d4ff; letter-spacing:1px; opacity:0.7; }
+
+/* ── AUDIO BANNER ── */
+.audio-banner { position:fixed; bottom:20px; right:20px; z-index:9999; background:rgba(0,212,255,0.1); border:1px solid rgba(0,212,255,0.3); padding:10px 16px; border-radius:3px; font-family:'Share Tech Mono',monospace; font-size:10px; color:#00d4ff; letter-spacing:1px; cursor:pointer; backdrop-filter:blur(8px); transition:opacity 0.3s; }
+
+/* ── RESPONSIVE ── */
+@media (max-width:900px) {
+  .main { grid-template-columns:1fr; padding:12px; }
+  .sidebar { width:100%; }
+  .stats-grid { grid-template-columns:repeat(2,1fr); }
+  header { padding:12px 16px; }
+  .logo-text { font-size:16px; }
+}
+</style>
+</head>
+<body>
+<div class="noise"></div>
+
+<!-- AUDIO BANNER -->
+<div class="audio-banner" id="audio-banner" onclick="initAudio();this.style.opacity=0;setTimeout(()=>this.remove(),400)">🔊 CLICK TO ENABLE AUDIO ALERTS</div>
+
+<!-- TICKER -->
+<div class="ticker-bar">
+  <div class="ticker-label">⚠ BREAKING</div>
+  <div class="ticker-track">
+    <div class="ticker-content" id="ticker">
+      <span class="ticker-item"><span>▶</span> STRATWATCH LIVE — Iran-US Conflict Monitor initializing...</span>
+      <span class="ticker-item"><span>▶</span> Connecting to Reuters · BBC · Al Jazeera · NY Times · The Guardian</span>
+      <span class="ticker-item"><span>▶</span> STRATWATCH LIVE — Iran-US Conflict Monitor initializing...</span>
+      <span class="ticker-item"><span>▶</span> Connecting to Reuters · BBC · Al Jazeera · NY Times · The Guardian</span>
+    </div>
+  </div>
+</div>
+
+<!-- HEADER -->
+<header>
+  <div class="logo-block">
+    <div class="logo-emblem">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#00d4ff" stroke-width="1.5" width="24" height="24">
+        <circle cx="12" cy="12" r="9"/>
+        <path d="M12 3v18M3 12h18M6.3 6.3l11.4 11.4M17.7 6.3L6.3 17.7"/>
+      </svg>
+    </div>
+    <div>
+      <div class="logo-text">VIGIL</div>
+      <div class="logo-sub">CONFLICT INTELLIGENCE MONITOR // LIVE FEED</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="threat-meter">
+      <div class="threat-label">THREAT LEVEL // CRITICAL</div>
+      <div class="threat-bar"><div class="threat-fill"></div></div>
+    </div>
+    <div class="status-pill status-live">LIVE FEED</div>
+    <div class="status-pill status-time" id="clock">--:--:-- UTC</div>
+  </div>
+</header>
+
+<!-- STAT CARDS -->
+<div class="stats-wrap">
+  <div class="stats-grid">
+    <div class="stat-card" style="--ac:#e03030;animation-delay:0.1s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="stat-label">ACTIVE INCIDENTS</div>
+      <div class="stat-value" id="s1">--</div>
+      <div class="stat-delta">FROM LIVE FEED</div>
+    </div>
+    <div class="stat-card" style="--ac:#f5a623;animation-delay:0.2s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="stat-label">ALERT STATUS</div>
+      <div class="stat-value" style="font-size:14px;padding-top:5px">DEFCON 3</div>
+      <div class="stat-delta">ELEVATED</div>
+    </div>
+    <div class="stat-card" style="--ac:#00d4ff;animation-delay:0.3s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="stat-label">SOURCES MONITORED</div>
+      <div class="stat-value" id="s3">--</div>
+      <div class="stat-delta">VERIFIED FEEDS</div>
+    </div>
+    <div class="stat-card" style="--ac:#00ff88;animation-delay:0.4s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="stat-label">BRENT CRUDE</div>
+      <div class="stat-value" id="s4">$--</div>
+      <div class="stat-delta" id="s4-delta">LOADING...</div>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN GRID -->
+<div class="main">
+
+  <!-- LEFT COLUMN -->
+  <div class="left-col">
+
+    <!-- MAP -->
+    <div class="panel" style="animation-delay:0.3s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="panel-header">
+        <span class="panel-title">// STRATEGIC MAP — MIDDLE EAST THEATRE</span>
+        <span class="panel-badge">LIVE HEATMAP</span>
+      </div>
+      <div class="map-container">
+        <div id="conflict-map"></div>
+        <div class="map-overlay"></div>
+        <div class="map-hud">32.4279°N 53.6880°E &nbsp;|&nbsp; PERSIAN GULF REGION</div>
+      </div>
+    </div>
+
+    <!-- NEWS FEED -->
+    <div class="panel" style="animation-delay:0.4s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="panel-header">
+        <span class="panel-title">// VERIFIED INTELLIGENCE FEED</span>
+        <span class="panel-badge" id="news-count">LOADING...</span>
+      </div>
+      <div class="news-list" id="news-list">
+        <div style="padding:20px 18px;font-family:Share Tech Mono,monospace;font-size:11px;color:rgba(0,212,255,0.5)">CONNECTING TO LIVE FEEDS...</div>
+      </div>
+    </div>
+
+    <!-- THREAT TIMELINE CHART -->
+    <div class="panel" style="animation-delay:0.5s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="panel-header">
+        <span class="panel-title">// THREAT ESCALATION TIMELINE</span>
+        <span class="panel-badge" id="threat-badge">24H WINDOW</span>
+      </div>
+      <div class="chart-wrap"><canvas id="threatChart" height="100"></canvas></div>
+    </div>
+
+    <!-- OIL PRICE CHART -->
+    <div class="panel" style="animation-delay:0.6s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="panel-header">
+        <span class="panel-title">// BRENT CRUDE LIVE PRICE</span>
+        <span class="panel-badge">60s REFRESH</span>
+      </div>
+      <div class="oil-header-row">
+        <div class="oil-price-big" id="oil-price">$--</div>
+        <div class="oil-change" id="oil-change"><span style="color:rgba(0,212,255,0.4)">LOADING...</span></div>
+        <div class="oil-time" id="oil-time"></div>
+      </div>
+      <div style="padding:0 18px 10px"><canvas id="oilChart" height="70"></canvas></div>
+    </div>
+
+    <!-- EVENT TIMELINE -->
+    <div class="panel" style="animation-delay:0.7s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="panel-header">
+        <span class="panel-title">// CONFLICT EVENT TIMELINE</span>
+        <span class="panel-badge" id="events-badge">LIVE</span>
+      </div>
+      <div class="events-list" id="events-list">
+        <div style="padding:16px 18px;font-family:Share Tech Mono,monospace;font-size:10px;color:rgba(0,212,255,0.4)">LOADING EVENTS...</div>
+      </div>
+    </div>
+
+  </div><!-- end left-col -->
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+
+    <!-- KEY FIGURES -->
+    <div class="panel" style="animation-delay:0.4s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="panel-header">
+        <span class="panel-title">// KEY DECISION MAKERS</span>
+        <span class="panel-badge">ACTIVE FIGURES</span>
+      </div>
+      <div class="figures-list">
+
+        <div class="figure-card" data-keywords="trump,president,white house,commander,tariff,sanction,us president" onclick="toggleBio(this)">
+          <div class="figure-card-top">
+            <div class="figure-flag">🇺🇸</div>
+            <div>
+              <div class="figure-name">DONALD J. TRUMP</div>
+              <div class="figure-role">US PRESIDENT · COMMANDER-IN-CHIEF</div>
+            </div>
+            <div class="figure-status s-hostile">ESCALATORY</div>
+          </div>
+          <div class="figure-latest" id="latest-donald"><span class="figure-latest-label">LATEST //</span></div>
+          <div class="figure-bio">Primary decision authority for US military action. Has authorized CENTCOM to conduct retaliatory strikes and repositioned carrier strike groups. Imposing maximum pressure sanctions on Iranian oil exports.</div>
+        </div>
+
+        <div class="figure-card" data-keywords="khamenei,supreme leader,iran leader,ayatollah,iran" onclick="toggleBio(this)">
+          <div class="figure-card-top">
+            <div class="figure-flag">🇮🇷</div>
+            <div>
+              <div class="figure-name">ALI KHAMENEI</div>
+              <div class="figure-role">SUPREME LEADER · IRAN</div>
+            </div>
+            <div class="figure-status s-hostile">DEFIANT</div>
+          </div>
+          <div class="figure-latest" id="latest-ali"><span class="figure-latest-label">LATEST //</span></div>
+          <div class="figure-bio">Holds ultimate authority over Iran's military and nuclear policy. Has authorized IRGC defensive operations and rejected all negotiation preconditions. Controls Shahab missile launch authority.</div>
+        </div>
+
+        <div class="figure-card" data-keywords="hegseth,pentagon,defense secretary,secretary of defense" onclick="toggleBio(this)">
+          <div class="figure-card-top">
+            <div class="figure-flag">🇺🇸</div>
+            <div>
+              <div class="figure-name">PETE HEGSETH</div>
+              <div class="figure-role">SECRETARY OF DEFENSE</div>
+            </div>
+            <div class="figure-status s-neutral">MONITORING</div>
+          </div>
+          <div class="figure-latest" id="latest-pete"><span class="figure-latest-label">LATEST //</span></div>
+          <div class="figure-bio">Oversees US military operations and coordinates with CENTCOM. Manages force deployment decisions including carrier repositioning and air sortie authorizations across the Middle East theatre.</div>
+        </div>
+
+        <div class="figure-card" data-keywords="salami,irgc,revolutionary guard,irgc commander" onclick="toggleBio(this)">
+          <div class="figure-card-top">
+            <div class="figure-flag">🇮🇷</div>
+            <div>
+              <div class="figure-name">HOSSEIN SALAMI</div>
+              <div class="figure-role">IRGC COMMANDER · IRAN</div>
+            </div>
+            <div class="figure-status s-hostile">ACTIVE</div>
+          </div>
+          <div class="figure-latest" id="latest-hossein"><span class="figure-latest-label">LATEST //</span></div>
+          <div class="figure-bio">Commands IRGC ground, naval, and aerospace forces. Directs missile operations, naval mine deployment in Hormuz, and proxy coordination across the region.</div>
+        </div>
+
+        <div class="figure-card" data-keywords="rubio,secretary of state,state department" onclick="toggleBio(this)">
+          <div class="figure-card-top">
+            <div class="figure-flag">🇺🇸</div>
+            <div>
+              <div class="figure-name">MARCO RUBIO</div>
+              <div class="figure-role">SECRETARY OF STATE · US</div>
+            </div>
+            <div class="figure-status s-neutral">DIPLOMATIC</div>
+          </div>
+          <div class="figure-latest" id="latest-marco"><span class="figure-latest-label">LATEST //</span></div>
+          <div class="figure-bio">Leading US diplomatic coordination with Gulf allies and European partners. Briefing UN Security Council and managing allied coalition communications during escalation.</div>
+        </div>
+
+        <div class="figure-card" data-keywords="pezeshkian,iran president,iranian president" onclick="toggleBio(this)">
+          <div class="figure-card-top">
+            <div class="figure-flag">🇮🇷</div>
+            <div>
+              <div class="figure-name">MASOUD PEZESHKIAN</div>
+              <div class="figure-role">PRESIDENT · IRAN</div>
+            </div>
+            <div class="figure-status s-neutral">DIPLOMATIC</div>
+          </div>
+          <div class="figure-latest" id="latest-masoud"><span class="figure-latest-label">LATEST //</span></div>
+          <div class="figure-bio">Iran's elected president with limited military authority but key role in diplomatic messaging. Has called for international mediation while maintaining public support for IRGC operations.</div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- VIDEOS -->
+    <div class="panel" style="animation-delay:0.5s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="panel-header">
+        <span class="panel-title">// VIDEO INTELLIGENCE</span>
+        <span class="panel-badge">VERIFIED SOURCES</span>
+      </div>
+      <div class="video-list">
+        <div class="video-thumb" onclick="loadVideo(this,'dqmFgf0oPLU')">
+          <div class="video-placeholder">
+            <img src="https://img.youtube.com/vi/dqmFgf0oPLU/hqdefault.jpg" alt="Iran US tensions" onerror="this.src='https://img.youtube.com/vi/dqmFgf0oPLU/mqdefault.jpg'">
+            <div class="play-btn">▶</div>
+          </div>
+          <div class="video-caption">▶ IRAN-US TENSIONS: FULL ANALYSIS — AL JAZEERA</div>
+        </div>
+        <div class="video-thumb" onclick="loadVideo(this,'DwKPFT-RioU')">
+          <div class="video-placeholder">
+            <img src="https://img.youtube.com/vi/DwKPFT-RioU/hqdefault.jpg" alt="Strait of Hormuz" onerror="this.src='https://img.youtube.com/vi/DwKPFT-RioU/mqdefault.jpg'">
+            <div class="play-btn">▶</div>
+          </div>
+          <div class="video-caption">▶ STRAIT OF HORMUZ: STRATEGIC CHOKEPOINT</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VESSEL TRACKER -->
+    <div class="panel" style="animation-delay:0.6s">
+      <div class="corner-tl"></div><div class="corner-tr"></div><div class="corner-bl"></div><div class="corner-br"></div>
+      <div class="panel-header">
+        <span class="panel-title">// VESSEL TRACKER</span>
+        <span class="panel-badge">STRAIT OF HORMUZ</span>
+      </div>
+      <div class="vessel-wrap">
+        <iframe src="https://www.marinetraffic.com/en/ais/embed/zoom:7/centery:26.5/centerx:56.5/maptype:4/shownames:false/mmsi:0/shipid:0/fleet:/fleet_id:/vtypes:/showmenu:/remember:false" allowfullscreen loading="lazy"></iframe>
+        <div class="vessel-overlay"></div>
+        <div class="vessel-hud">26.5°N 56.5°E · HORMUZ STRAIT · LIVE AIS</div>
+      </div>
+    </div>
+
+  </div><!-- end sidebar -->
+
+</div><!-- end main -->
+
+<script>
+// ════════════════════════════════════════════════
+// UTILITIES
+// ════════════════════════════════════════════════
+function updateClock() {
+  const m = new Date().toUTCString().match(/\d{2}:\d{2}:\d{2}/);
+  if (m) document.getElementById('clock').textContent = m[0] + ' UTC';
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+function timeAgo(dateStr) {
+  try {
+    const diff = Math.floor((Date.now() - new Date(dateStr)) / 60000);
+    if (diff < 1) return 'Just now';
+    if (diff < 60) return diff + 'm ago';
+    if (diff < 1440) return Math.floor(diff / 60) + 'h ago';
+    return Math.floor(diff / 1440) + 'd ago';
+  } catch(e) { return ''; }
+}
+
+function getPriority(title) {
+  const t = title.toLowerCase();
+  if (t.includes('strike') || t.includes('attack') || t.includes('missile') || t.includes('killed') || t.includes('bomb') || t.includes('war') || t.includes('explosion')) return 'critical';
+  if (t.includes('military') || t.includes('irgc') || t.includes('nuclear') || t.includes('sanction') || t.includes('navy') || t.includes('drone')) return 'high';
+  return 'normal';
+}
+
+function getTag(title, priority) {
+  const t = title.toLowerCase();
+  if (priority === 'critical') return { tag:'BREAKING', cls:'tag-breaking' };
+  if (t.includes('military') || t.includes('irgc') || t.includes('missile') || t.includes('navy') || t.includes('drone')) return { tag:'MILITARY', cls:'tag-military' };
+  if (t.includes('nuclear') || t.includes('intel') || t.includes('satellite')) return { tag:'INTEL', cls:'tag-intel' };
+  return { tag:'DIPLOMATIC', cls:'tag-diplomatic' };
+}
+
+// ════════════════════════════════════════════════
+// SOURCE RELIABILITY
+// ════════════════════════════════════════════════
+const VERIFIED_SOURCES = new Set(['Reuters','Reuters World','BBC Middle East','BBC World','Al Jazeera','NY Times','Washington Post','The Guardian','AP News']);
+
+function getReliability(source) {
+  return VERIFIED_SOURCES.has(source) ? { cls:'rel-high', label:'VERIFIED' } : { cls:'rel-med', label:'UNVERIFIED' };
+}
+
+// ════════════════════════════════════════════════
+// NEWS FEED
+// ════════════════════════════════════════════════
+function renderNewsItems(items) {
+  const list = document.getElementById('news-list');
+  const count = document.getElementById('news-count');
+  if (!list) return;
+  list.innerHTML = '';
+  count.textContent = items.length + ' REPORTS';
+  items.forEach(item => {
+    const priority = getPriority(item.title);
+    const { tag, cls } = getTag(item.title, priority);
+    const rel = getReliability(item.source);
+    const imgHtml = item.image
+      ? `<img src="${item.image}" alt="" style="width:100%;height:80px;object-fit:cover;border-radius:2px;margin-top:7px;filter:saturate(0.6) brightness(0.8);border:1px solid rgba(0,212,255,0.1)" onerror="this.remove()">`
+      : '';
+    const div = document.createElement('div');
+    div.className = 'news-item';
+    div.innerHTML = `
+      <div class="news-priority p-${priority}"></div>
+      <div class="news-body">
+        <div class="news-meta">
+          <span class="news-tag ${cls}">${tag}</span>
+          <span class="news-time">${timeAgo(item.pubDate)}</span>
+        </div>
+        <div class="news-headline">${item.title}</div>
+        ${imgHtml}
+        <div class="news-source-row">
+          <span class="news-source">SOURCE: <strong>${item.source}</strong></span>
+          <span class="source-badge ${rel.cls}">${rel.label}</span>
+        </div>
+      </div>
+      <a class="news-link" href="${item.link}" target="_blank" rel="noopener">↗ READ</a>`;
+    list.appendChild(div);
+  });
+}
+
+// ════════════════════════════════════════════════
+// TICKER
+// ════════════════════════════════════════════════
+function updateTicker(items) {
+  const ticker = document.getElementById('ticker');
+  if (!ticker || !items.length) return;
+  const top = items.slice(0, 8);
+  const doubled = [...top, ...top];
+  ticker.innerHTML = doubled.map(item =>
+    `<span class="ticker-item"><span>▶</span> ${item.title} — ${item.source}</span>`
+  ).join('');
+}
+
+// ════════════════════════════════════════════════
+// STAT CARDS
+// ════════════════════════════════════════════════
+function updateStats(items) {
+  const sources = new Set(items.map(i => i.source));
+  const s3 = document.getElementById('s3');
+  if (s3) s3.textContent = sources.size;
+  const incidents = items.filter(i => getPriority(i.title) !== 'normal').length;
+  const s1 = document.getElementById('s1');
+  if (s1) s1.textContent = incidents;
+}
+
+// ════════════════════════════════════════════════
+// THREAT CHART
+// ════════════════════════════════════════════════
+let threatChart = null;
+function initThreatChart(items) {
+  const ctx = document.getElementById('threatChart');
+  if (!ctx || typeof Chart === 'undefined') return;
+  const now = Date.now();
+  const hours = 24;
+  const buckets = Array(hours).fill(0);
+  const labels = [];
+  for (let i = hours - 1; i >= 0; i--) {
+    const h = new Date(now - i * 3600000);
+    labels.push(i === 0 ? 'Now' : i % 4 === 0 ? h.getHours() + ':00' : '');
+  }
+  items.forEach(item => {
+    try {
+      const age = (now - new Date(item.pubDate)) / 3600000;
+      if (age >= 0 && age < hours) buckets[hours - 1 - Math.floor(age)]++;
+    } catch(e) {}
+  });
+  if (threatChart) threatChart.destroy();
+  threatChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{ data: buckets, borderColor: '#e03030', backgroundColor: 'rgba(224,48,48,0.08)', borderWidth: 2, pointRadius: 2, pointBackgroundColor: '#e03030', fill: true, tension: 0.4 }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false }, tooltip: { backgroundColor: 'rgba(2,4,8,0.9)', borderColor: 'rgba(224,48,48,0.3)', borderWidth: 1, titleColor: '#e03030', bodyColor: '#e8f4ff', titleFont: { family: 'Share Tech Mono' }, bodyFont: { family: 'Share Tech Mono' } } },
+      scales: {
+        x: { ticks: { color: 'rgba(0,212,255,0.4)', font: { family: 'Share Tech Mono', size: 8 }, maxRotation: 0 }, grid: { color: 'rgba(0,212,255,0.06)' }, border: { color: 'rgba(0,212,255,0.15)' } },
+        y: { ticks: { color: 'rgba(0,212,255,0.4)', font: { family: 'Share Tech Mono', size: 8 }, stepSize: 1 }, grid: { color: 'rgba(0,212,255,0.06)' }, border: { color: 'rgba(0,212,255,0.15)' }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+// ════════════════════════════════════════════════
+// OIL PRICE CHART
+// ════════════════════════════════════════════════
+let oilChart = null;
+const oilHistory = [];
+
+async function fetchOilPrice() {
+  try {
+    const r = await fetch('http://localhost:3000/api/oil');
+    const data = await r.json();
+    if (!data.price) return;
+    const price = parseFloat(data.price);
+    const change = parseFloat(data.change || 0);
+    const pct = parseFloat(data.changePct || 0);
+    document.getElementById('oil-price').textContent = '$' + price.toFixed(2);
+    const arrow = change >= 0 ? '▲' : '▼';
+    const col = change >= 0 ? '#e03030' : '#00ff88';
+    document.getElementById('oil-change').innerHTML = `<span style="color:${col}">${arrow} $${Math.abs(change).toFixed(2)} (${Math.abs(pct).toFixed(2)}%)</span>`;
+    const m = new Date().toUTCString().match(/\d{2}:\d{2}:\d{2}/);
+    document.getElementById('oil-time').textContent = m ? m[0] + ' UTC' : '';
+    const s4 = document.getElementById('s4');
+    const s4d = document.getElementById('s4-delta');
+    if (s4) s4.textContent = '$' + price.toFixed(0);
+    if (s4d) { s4d.textContent = arrow + ' ' + Math.abs(pct).toFixed(1) + '% TODAY'; s4d.style.color = col; }
+    oilHistory.push({ time: new Date().toLocaleTimeString('en', { hour:'2-digit', minute:'2-digit' }), price });
+    if (oilHistory.length > 20) oilHistory.shift();
+    if (oilHistory.length >= 2) renderOilChart();
+  } catch(e) { console.warn('Oil price error:', e.message); }
+}
+
+function renderOilChart() {
+  const ctx = document.getElementById('oilChart');
+  if (!ctx || typeof Chart === 'undefined') return;
+  if (oilChart) oilChart.destroy();
+  oilChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: oilHistory.map(d => d.time),
+      datasets: [{ data: oilHistory.map(d => d.price), borderColor: '#00ff88', backgroundColor: 'rgba(0,255,136,0.06)', borderWidth: 2, pointRadius: 2, pointBackgroundColor: '#00ff88', fill: true, tension: 0.4 }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false }, tooltip: { backgroundColor: 'rgba(2,4,8,0.9)', borderColor: 'rgba(0,255,136,0.3)', borderWidth: 1, titleColor: '#00ff88', bodyColor: '#e8f4ff', titleFont: { family: 'Share Tech Mono' }, bodyFont: { family: 'Share Tech Mono' }, callbacks: { label: c => '$' + c.parsed.y.toFixed(2) } } },
+      scales: {
+        x: { ticks: { color: 'rgba(0,255,136,0.4)', font: { family: 'Share Tech Mono', size: 8 }, maxTicksLimit: 5 }, grid: { color: 'rgba(0,255,136,0.05)' }, border: { color: 'rgba(0,255,136,0.1)' } },
+        y: { ticks: { color: 'rgba(0,255,136,0.4)', font: { family: 'Share Tech Mono', size: 8 }, callback: v => '$' + v }, grid: { color: 'rgba(0,255,136,0.05)' }, border: { color: 'rgba(0,255,136,0.1)' } }
+      }
+    }
+  });
+}
+
+// ════════════════════════════════════════════════
+// EVENT TIMELINE
+// ════════════════════════════════════════════════
+function renderEventTimeline(items) {
+  const list = document.getElementById('events-list');
+  if (!list || !items.length) return;
+  const sorted = [...items].sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate)).slice(0, 15);
+  list.innerHTML = '';
+  sorted.forEach(item => {
+    const priority = getPriority(item.title);
+    const dotCls = priority === 'critical' ? 'dot-critical' : priority === 'high' ? 'dot-high' : 'dot-normal';
+    const div = document.createElement('div');
+    div.className = 'event-item';
+    div.innerHTML = `
+      <div class="event-time">${timeAgo(item.pubDate)}</div>
+      <div class="event-dot ${dotCls}"></div>
+      <div class="event-body">
+        <div class="event-headline">${item.title}</div>
+        <div class="event-source">${item.source}</div>
+      </div>`;
+    list.appendChild(div);
+  });
+  document.getElementById('events-badge').textContent = sorted.length + ' EVENTS';
+}
+
+// ════════════════════════════════════════════════
+// HEATMAP
+// ════════════════════════════════════════════════
+const COUNTRY_COORDS = {
+  'iran':[32.43,53.69],'iraq':[33.22,43.68],'israel':[31.05,34.85],
+  'saudi':[23.89,45.08],'qatar':[25.35,51.18],'uae':[23.42,53.85],
+  'syria':[34.80,38.99],'lebanon':[33.85,35.86],'yemen':[15.55,48.52],
+  'bahrain':[26.07,50.56],'oman':[21.51,55.92],'kuwait':[29.31,47.48],
+};
+let heatMarkers = [];
+function updateHeatmap(items, map) {
+  if (!map || typeof L === 'undefined') return;
+  heatMarkers.forEach(m => map.removeLayer(m));
+  heatMarkers = [];
+  const counts = {};
+  items.forEach(item => {
+    const t = item.title.toLowerCase();
+    Object.keys(COUNTRY_COORDS).forEach(c => { if (t.includes(c)) counts[c] = (counts[c] || 0) + 1; });
+  });
+  Object.entries(counts).forEach(([country, count]) => {
+    const coords = COUNTRY_COORDS[country];
+    const intensity = Math.min(count / 5, 1);
+    const color = intensity > 0.6 ? '#e03030' : intensity > 0.3 ? '#f5a623' : '#00d4ff';
+    const circle = L.circle(coords, { radius: (25 + intensity * 50) * 1500, color, fillColor: color, fillOpacity: 0.12 + intensity * 0.18, weight: 1, opacity: 0.5 }).addTo(map);
+    circle.bindTooltip(`<div style="font-family:monospace;font-size:10px;color:${color};background:#020408;border:1px solid ${color};padding:4px 8px">${country.toUpperCase()} · ${count} REPORTS</div>`);
+    heatMarkers.push(circle);
+  });
+}
+
+// ════════════════════════════════════════════════
+// AUDIO ALERTS
+// ════════════════════════════════════════════════
+let lastHeadlines = new Set();
+let audioCtx = null;
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function playAlert(type) {
+  try {
+    if (!audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    if (type === 'breaking') {
+      osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+      osc.frequency.setValueAtTime(660, audioCtx.currentTime + 0.1);
+      osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.2);
+      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+    } else {
+      osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+    }
+    osc.start(audioCtx.currentTime);
+    osc.stop(audioCtx.currentTime + 0.4);
+  } catch(e) {}
+}
+function checkNewBreaking(items) {
+  const kw = ['strike','attack','missile','killed','nuclear','bomb','war','explosion'];
+  items.forEach(item => {
+    const key = item.title.slice(0, 60);
+    if (!lastHeadlines.has(key)) {
+      lastHeadlines.add(key);
+      if (lastHeadlines.size > 1) playAlert(kw.some(k => item.title.toLowerCase().includes(k)) ? 'breaking' : 'normal');
+    }
+  });
+}
+
+// ════════════════════════════════════════════════
+// KEY FIGURES
+// ════════════════════════════════════════════════
+function toggleBio(card) {
+  const isOpen = card.classList.contains('open');
+  document.querySelectorAll('.figure-card.open').forEach(c => c.classList.remove('open'));
+  if (!isOpen) card.classList.add('open');
+}
+
+function updateFigures(items) {
+  document.querySelectorAll('.figure-card[data-keywords]').forEach(card => {
+    const keywords = card.getAttribute('data-keywords').split(',');
+    const match = items.find(item => keywords.some(k => item.title.toLowerCase().includes(k.trim())));
+    if (!match) return;
+    const nameEl = card.querySelector('.figure-name');
+    if (!nameEl) return;
+    const firstWord = nameEl.textContent.split(' ')[0].toLowerCase().replace(/\./g,'');
+    const latestEl = document.getElementById('latest-' + firstWord);
+    if (latestEl) {
+      latestEl.style.display = 'block';
+      const label = latestEl.querySelector('.figure-latest-label');
+      const shortened = match.title.length > 85 ? match.title.slice(0, 85) + '...' : match.title;
+      latestEl.innerHTML = `<span class="figure-latest-label">LATEST //</span>${shortened} <span style="color:rgba(0,255,136,0.5);margin-left:4px">${timeAgo(match.pubDate)}</span>`;
+    }
+    const prev = card.getAttribute('data-last-title');
+    if (prev !== match.title) {
+      card.setAttribute('data-last-title', match.title);
+      card.classList.remove('has-update');
+      void card.offsetWidth;
+      card.classList.add('has-update');
+    }
+  });
+}
+
+// ════════════════════════════════════════════════
+// VIDEOS
+// ════════════════════════════════════════════════
+function loadVideo(thumb, id) {
+  const placeholder = thumb.querySelector('.video-placeholder');
+  const iframe = document.createElement('iframe');
+  iframe.src = 'https://www.youtube.com/embed/' + id + '?autoplay=1';
+  iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+  iframe.allowFullscreen = true;
+  iframe.style.cssText = 'width:100%;height:155px;display:block;border:none;';
+  if (placeholder) placeholder.replaceWith(iframe);
+  thumb.onclick = null;
+}
+
+// ════════════════════════════════════════════════
+// MAIN RSS LOADER
+// ════════════════════════════════════════════════
+async function loadRSSFeed() {
+  try {
+    const response = await fetch('http://localhost:3000/api/rss');
+    const data = await response.json();
+    if (data.items && data.items.length > 0) {
+      renderNewsItems(data.items);
+      updateTicker(data.items);
+      updateStats(data.items);
+      initThreatChart(data.items);
+      renderEventTimeline(data.items);
+      checkNewBreaking(data.items);
+      updateFigures(data.items);
+      if (window._conflictMap) updateHeatmap(data.items, window._conflictMap);
+    } else {
+      document.getElementById('news-list').innerHTML = '<div style="padding:20px 18px;font-family:Share Tech Mono,monospace;font-size:11px;color:#e03030">NO MATCHING ARTICLES IN LIVE FEEDS</div>';
+    }
+  } catch(err) {
+    document.getElementById('news-list').innerHTML = `<div style="padding:20px 18px;font-family:Share Tech Mono,monospace;font-size:11px;color:#e03030">FEED ERROR: ${err.message}</div>`;
+  }
+}
+
+// ════════════════════════════════════════════════
+// MAP INIT
+// ════════════════════════════════════════════════
+window._conflictMap = null;
+window.addEventListener('load', function() {
+  if (typeof L === 'undefined') return;
+  const mapEl = document.getElementById('conflict-map');
+  if (!mapEl) return;
+  const map = L.map('conflict-map', { zoomControl: true, attributionControl: false }).setView([29, 53], 5);
+  window._conflictMap = map;
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { subdomains:'abcd', maxZoom:19 }).addTo(map);
+  const redIcon = L.divIcon({ html:'<div style="width:12px;height:12px;background:#e03030;border:2px solid #ff6666;border-radius:50%;box-shadow:0 0 10px #e03030"></div>', iconSize:[12,12], className:'' });
+  [
+    [26.2285, 56.2500, 'Strait of Hormuz — Naval Flashpoint'],
+    [29.6100, 52.5312, 'Shiraz — IRGC Air Base'],
+    [35.6892, 51.3890, 'Tehran — IRGC Command HQ'],
+    [32.4279, 53.6880, 'Isfahan — Nuclear Facility'],
+    [27.1832, 56.2667, 'Bandar Abbas — IRGC Naval Base'],
+    [25.2854, 51.5310, 'Al Udeid Air Base — US CENTCOM']
+  ].forEach(m => {
+    L.marker([m[0], m[1]], { icon: redIcon }).addTo(map)
+      .bindPopup(`<div style="font-family:monospace;font-size:11px;color:#00d4ff;background:#020408;border:1px solid rgba(0,212,255,0.5);padding:6px 10px">${m[2]}</div>`);
+  });
+});
+
+// ════════════════════════════════════════════════
+// BOOT
+// ════════════════════════════════════════════════
+loadRSSFeed();
+setInterval(loadRSSFeed, 5 * 60 * 1000);
+fetchOilPrice();
+setInterval(fetchOilPrice, 60 * 1000);
+</script>
+</body>
+</html>
